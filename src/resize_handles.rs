@@ -33,48 +33,41 @@ struct Settings {
 	pub padding: f32,
 	pub connector_color: Color,
 }
-impl Default for Settings {
-	fn default() -> Self {
-		Self {
-			radius: 0.02,
-			padding: 0.05,
-			connector_color: rgba_linear!(1.0, 1.0, 1.0, 1.0),
-		}
-	}
-}
 
 const RESIZE_HANDLE_FLOATING: f32 = 0.025;
 
-async fn pos(
+/// `spatial`'s transform relative to `relative_to`, or `None` if either is gone
+async fn relative_mat(
 	client: &Client<impl ClientHandler>,
-	transform: &SpatialRef,
+	spatial: &SpatialRef,
 	relative_to: &SpatialRef,
-) -> Vec3 {
-	client
-		.spatial_interface()
-		.get_relative_transform(relative_to.clone(), transform.clone())
-		.await
-		.unwrap()
-		.unwrap()
-		.translation
-		.into()
-}
-async fn mat(
-	client: &Client<impl ClientHandler>,
-	transform: &SpatialRef,
-	relative_to: &SpatialRef,
-) -> Mat4 {
+) -> Option<Mat4> {
 	let transform = client
 		.spatial_interface()
-		.get_relative_transform(relative_to.clone(), transform.clone())
+		.get_relative_transform(relative_to.clone(), spatial.clone())
 		.await
-		.unwrap()
-		.unwrap();
-	Mat4::from_scale_rotation_translation(
+		.ok()?
+		.ok()?;
+	Some(Mat4::from_scale_rotation_translation(
 		transform.scale.into(),
 		transform.rotation.into(),
 		transform.translation.into(),
-	)
+	))
+}
+
+/// the panel's field, a thin box
+fn panel_shape(size: Vec2F) -> Shape {
+	Shape::Box {
+		size: [size.x, size.y, 0.01].into(),
+	}
+}
+
+fn pose_transform(pose: Posef) -> Transform {
+	Transform {
+		translation: pose.position,
+		rotation: pose.orientation,
+		scale: [1.0; 3].into(),
+	}
 }
 
 struct ResizeHandle {
@@ -88,7 +81,6 @@ struct ResizeHandle {
 	input: InputQueue,
 	grab_action: SingleAction,
 	pointer_distance: f32,
-	old_interact_point: Vec3,
 	pub last_pos: Vec3,
 }
 impl ResizeHandle {
@@ -144,7 +136,6 @@ impl ResizeHandle {
 			input,
 			grab_action: Default::default(),
 			pointer_distance: 0.0,
-			old_interact_point: Vec3::ZERO,
 			last_pos: Vec3::ZERO,
 		})
 	}
@@ -159,8 +150,7 @@ impl UIElement for ResizeHandle {
 			&self.input,
 			|input| input.distance() < (self.settings.radius + self.settings.padding),
 			|input| match &input.input() {
-				InputDataType::Hand { data: _ } => input.datamap_f32("pinch_strength") > 0.90,
-				InputDataType::Pointer { data: _ } => input.datamap_f32("grab") > 0.90,
+				InputDataType::Hand { .. } => input.datamap_f32("pinch_strength") > 0.90,
 				_ => input.datamap_f32("grab") > 0.90,
 			},
 		);
@@ -240,8 +230,6 @@ impl ResizeHandle {
 				if self.grab_action.actor_started() {
 					// Set initial pointer distance based on deepest point
 					self.pointer_distance = p.deepest_point;
-					self.old_interact_point = Vec3::from(p.pose.position)
-						+ Vec3::from(p.direction()).normalize() * self.pointer_distance;
 				}
 
 				// Adjust pointer_distance based on scroll input
@@ -296,6 +284,12 @@ pub struct ResizeHandlesInner {
 	pub min_size: Option<Vec2F>,
 	pub max_size: Option<Vec2F>,
 }
+impl Drop for ResizeHandlesInner {
+	fn drop(&mut self) {
+		self._hmd_task.abort();
+		self._stage_task.abort();
+	}
+}
 impl ResizeHandlesInner {
 	pub async fn new(
 		client: &Arc<Client<impl ClientHandler>>,
@@ -318,14 +312,7 @@ impl ResizeHandlesInner {
 		let (anchor, anchor_ref) = Spatial::new(client, &parent, Transform::IDENTITY).await?;
 		let (content_parent, content_parent_ref) =
 			Spatial::new(client, &anchor_ref, Transform::IDENTITY).await?;
-		let (field, _) = Field::new(
-			client,
-			&content_parent,
-			Shape::Box {
-				size: [initial_size.x, initial_size.y, 0.01].into(),
-			},
-		)
-		.await?;
+		let (field, _) = Field::new(client, &content_parent, panel_shape(initial_size)).await?;
 		let bottom =
 			ResizeHandle::new(client, &content_parent_ref, &anchor_ref, settings.clone()).await?;
 		let top =
@@ -347,7 +334,9 @@ impl ResizeHandlesInner {
 				// as possible)
 				loop {
 					frame_tick.notified().await;
-					let _ = hmd_tx.send(pos(&client, &hmd, &hmd_parent).await);
+					if let Some(m) = relative_mat(&client, &hmd, &hmd_parent).await {
+						let _ = hmd_tx.send(m.w_axis.truncate());
+					}
 				}
 			})
 			.abort_handle()
@@ -355,6 +344,7 @@ impl ResizeHandlesInner {
 		let (stage_tx, stage_transform) = watch::channel(Mat4::IDENTITY);
 		let _stage_task = {
 			let client = client.clone();
+			let stage = stage.clone();
 			let anchor_ref = anchor_ref.clone();
 			tokio::spawn(async move {
 				// this practically never changes, so poll it infrequently rather than
@@ -362,21 +352,15 @@ impl ResizeHandlesInner {
 				let mut ticker = tokio::time::interval(Duration::from_millis(250));
 				loop {
 					ticker.tick().await;
-					let _ = stage_tx.send(mat(&client, &stage, &anchor_ref).await);
+					if let Some(m) = relative_mat(&client, &stage, &anchor_ref).await {
+						let _ = stage_tx.send(m);
+					}
 				}
 			})
 			.abort_handle()
 		};
-		let _ = content_parent.set_relative_transform(
-			anchor_ref.clone(),
-			Transform {
-				translation: initial_pose.position,
-				rotation: initial_pose.orientation,
-				scale: [1.0; 3].into(),
-			},
-		);
-		let stage = Tracked::stage_spatial().await?;
-
+		let _ =
+			content_parent.set_relative_transform(anchor_ref.clone(), pose_transform(initial_pose));
 		let containable = Containable::new(
 			client,
 			anchor.clone(),
@@ -522,12 +506,7 @@ impl ResizeHandlesInner {
 			self.top.set_pos(&self.content_parent_ref, offset);
 			self.bottom.set_pos(&self.content_parent_ref, -offset);
 			let center: Vec3 = pose.position.into();
-			let q = Quat::from_xyzw(
-				pose.orientation.v.x,
-				pose.orientation.v.y,
-				pose.orientation.v.z,
-				pose.orientation.s,
-			);
+			let q = Quat::from(pose.orientation);
 			self.top.last_pos = center + q * offset;
 			self.bottom.last_pos = center + q * (-offset);
 		}
@@ -583,20 +562,13 @@ impl<State: ValidState> AnimatedElement<State> for ResizeHandles<State> {
 		inner.bottom.settings.connector_color = ctx.accent_color.color();
 		inner.top.settings.connector_color = ctx.accent_color.color();
 		if self.pose != old.pose {
-			let _ = inner.content_parent.set_relative_transform(
-				inner.anchor_ref.clone(),
-				Transform {
-					translation: self.pose.position,
-					rotation: self.pose.orientation,
-					scale: [1.0; 3].into(),
-				},
-			);
+			let _ = inner
+				.content_parent
+				.set_relative_transform(inner.anchor_ref.clone(), pose_transform(self.pose));
 		}
 		inner.set_handle_positions(self.size, self.pose);
 		if self.size != old.size {
-			_ = inner.field.set_shape(Shape::Box {
-				size: [self.size.x, self.size.y, 0.01].into(),
-			});
+			_ = inner.field.set_shape(panel_shape(self.size));
 		}
 	}
 
@@ -607,9 +579,7 @@ impl<State: ValidState> AnimatedElement<State> for ResizeHandles<State> {
 		if inner.change.has_changed().is_ok_and(|t| t) {
 			let (pose, size) = *inner.change.borrow_and_update();
 			(self.on_change.0)(state, pose, size);
-			_ = inner.field.set_shape(Shape::Box {
-				size: [size.x, size.y, 0.01].into(),
-			});
+			_ = inner.field.set_shape(panel_shape(size));
 		}
 	}
 }
@@ -688,10 +658,4 @@ async fn test_resize_handles() {
 	client::run::<State>(&[&stardust_xr_asteroids::project_local_resources!("data")])
 		.await
 		.unwrap();
-}
-impl Drop for ResizeHandlesInner {
-	fn drop(&mut self) {
-		self._hmd_task.abort();
-		self._stage_task.abort();
-	}
 }
