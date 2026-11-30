@@ -37,7 +37,6 @@ use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt as _};
 
 pub mod close_button;
-pub mod grab_ball;
 pub mod initial_panel_placement;
 pub mod layout;
 pub mod panel_input;
