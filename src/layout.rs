@@ -1,7 +1,7 @@
 //! Coordinate frames, and where each is used:
 //!
 //! - **px**: toplevel pixels, origin at the toplevel's top left, +Y down. The surface tree,
-//!   [`Layout`], [`crate::pointer_2d::Pointer2D`] and the cursor all live here.
+//!   [`Layout`], [`Pointer2D`] and the cursor all live here.
 //! - **surface px**: px with the origin at one surface's top left ([`Placed::min`]).
 //!   What the app expects for touch and pointer positions.
 //! - **spatial m**: meters with the origin at the parent's center, +Y up. What every element
@@ -11,8 +11,8 @@
 
 use crate::{CHILD_THICKNESS, INPUTLESS_CHILD_THICKNESS, TOPLEVEL_THICKNESS};
 use glam::{Vec2, vec2};
-use stardust_xr_fusion::types::Size2;
-use stardust_xr_panels::panel_item::{ChildState as ChildInfo, Geometry, SurfaceId};
+use stardust_xr_fusion::types::{Size2, Timestamp};
+use stardust_xr_panels::panel_item::{ChildState as ChildInfo, Geometry, PanelItem, SurfaceId};
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -217,6 +217,72 @@ impl Layout {
 				s.under + (s.front - s.under) * w
 			})
 			.fold(f32::MIN, f32::max)
+	}
+}
+
+/// what's driving the one pointer, so a hovering hand doesn't fight the mouse every frame
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerOwner {
+	/// takes it back on any motion
+	Mouse,
+	/// a ray, pinch or tip, takes it back by arriving or pressing a button
+	Spatial,
+}
+
+#[derive(Debug, Clone)]
+pub struct Pointer2D {
+	/// toplevel px
+	pub pos: Vec2,
+	/// stays put while the cursor crosses gaps between surfaces
+	pub target: SurfaceId,
+	pub owner: PointerOwner,
+
+	pub layout: Arc<Layout>,
+	/// px past the hull
+	margin: f32,
+}
+impl Pointer2D {
+	pub fn new(layout: Arc<Layout>, margin: f32) -> Self {
+		Pointer2D {
+			pos: Vec2::ZERO,
+			target: SurfaceId::Toplevel,
+			owner: PointerOwner::Mouse,
+			layout,
+			margin,
+		}
+	}
+	pub fn set_layout(&mut self, layout: Arc<Layout>) {
+		self.pos = layout.clamp(self.pos, self.margin);
+		if layout.get(self.target).is_none() {
+			self.target = SurfaceId::Toplevel;
+		}
+		self.layout = layout;
+	}
+	pub fn origin(&self, id: SurfaceId) -> Option<Vec2> {
+		self.layout.get(id).map(|s| s.min)
+	}
+	pub fn move_to(&mut self, p: Vec2) {
+		self.pos = self.layout.clamp(p, self.margin);
+		if let Some(id) = self.layout.target(self.pos) {
+			self.target = id;
+		}
+	}
+	/// relative motion, always from the mouse
+	pub fn move_by(&mut self, item: &PanelItem, d: Vec2, timestamp: Option<Timestamp>) {
+		self.owner = PointerOwner::Mouse;
+		self.move_to(self.pos + d);
+		self.send_motion(item, Some(d), timestamp);
+	}
+	pub fn send_motion(&self, item: &PanelItem, delta: Option<Vec2>, timestamp: Option<Timestamp>) {
+		let Some(local) = self.origin(self.target).map(|o| self.pos - o) else {
+			return;
+		};
+		let _ = item.pointer_motion(
+			self.target,
+			delta.map(|d| [d.x, d.y].into()),
+			[local.x, local.y].into(),
+			timestamp,
+		);
 	}
 }
 

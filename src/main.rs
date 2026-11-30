@@ -1,9 +1,8 @@
 use glam::{Mat4, Quat, Vec2, Vec3, vec2, vec3};
 use gluon_ipc::Node;
 use initial_panel_placement::InitialPanelPlacement;
-use layout::{Placed, SurfaceTree, geometry_vecs, size_vec};
+use layout::{Placed, Pointer2D, PointerOwner, SurfaceTree, geometry_vecs, size_vec};
 use panel_input::{PanelInput, PointerEvent, TouchEvent, TouchHover, input_shape};
-use pointer_2d::{Pointer2D, Pointer2DDepth, PointerOwner};
 use resize_handles::ResizeHandles;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -26,7 +25,9 @@ use stardust_xr_fusion::{
 };
 use stardust_xr_molecules::DebugSettings;
 use stardust_xr_molecules::lines::{LineExt as _, circle, line_from_points};
-use stardust_xr_panels::panel_item::{Geometry, ModifierState, ScrollSource, SurfaceUpdateTarget};
+use stardust_xr_panels::panel_item::{
+	Geometry, ModifierState, ScrollSource, SurfaceId, SurfaceUpdateTarget,
+};
 use stardust_xr_panels_asteroids::{
 	panel_item_acceptor::PanelItemAcceptor,
 	panel_shell::{PanelShell, PanelShellHandler},
@@ -39,7 +40,6 @@ use tracing_subscriber::{EnvFilter, layer::SubscriberExt as _};
 pub mod initial_panel_placement;
 pub mod layout;
 pub mod panel_input;
-pub mod pointer_2d;
 // pub mod panel_shell_transfer;
 pub mod resize_handles;
 
@@ -109,6 +109,14 @@ fn mix_pose(from: &Posef, to: &Posef, t: f32) -> Posef {
 			.slerp(to.orientation.into(), t)
 			.into(),
 	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pointer2DDepth {
+	/// relative input, eases up and down between surfaces
+	Blend,
+	/// absolute input sits on the plane it was aimed at, blending would slide it off the ray
+	On(SurfaceId),
 }
 
 #[derive(Debug)]
