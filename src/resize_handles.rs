@@ -35,6 +35,8 @@ struct Settings {
 }
 
 const RESIZE_HANDLE_FLOATING: f32 = 0.025;
+const IDLE_COLOR: Color = rgba_linear!(0.5, 0.5, 0.5, 1.0);
+const HOVERED_COLOR: Color = rgba_linear!(1.0, 1.0, 1.0, 1.0);
 
 /// `spatial`'s transform relative to `relative_to`, or `None` if either is gone
 async fn relative_mat(
@@ -74,6 +76,8 @@ struct ResizeHandle {
 	settings: Settings,
 	_model: Model,
 	sphere: ModelPart,
+	/// the last color sent to the sphere
+	sent_color: Color,
 	model_spatial: Spatial,
 	_field: Field,
 	_input_spatial: Spatial,
@@ -105,12 +109,7 @@ impl ResizeHandle {
 			.await?
 			.ok_or(ResourceLoadError::NotFound)?;
 		sphere
-			.set_material_parameter(
-				"color",
-				MaterialParameter::Color {
-					value: rgba_linear!(0.75, 0.75, 0.75, 1.0),
-				},
-			)
+			.set_material_parameter("color", MaterialParameter::Color { value: IDLE_COLOR })
 			.await?;
 		let (input_spatial, input_spatial_ref) =
 			Spatial::new(client, input_reference, Transform::IDENTITY).await?;
@@ -129,6 +128,7 @@ impl ResizeHandle {
 
 			_model: model,
 			sphere,
+			sent_color: IDLE_COLOR,
 			model_spatial,
 			_field: field,
 			_input_spatial: input_spatial,
@@ -155,74 +155,38 @@ impl UIElement for ResizeHandle {
 			},
 		);
 
-		// if something just got close
-		if !self.grab_action.hovering().added().is_empty()
-			&& self.grab_action.hovering().added().len()
-				== self.grab_action.hovering().current().len()
-		{
-			let sphere = self.sphere.clone();
-			tokio::spawn(async move {
-				sphere
-					.set_material_parameter(
-						"color",
-						MaterialParameter::Color {
-							value: rgba_linear!(1.0, 1.0, 1.0, 1.0),
-						},
-					)
-					.await
-					.unwrap();
-			});
-		}
-
-		if self.grab_action.hovering().current().is_empty()
-			&& !self.grab_action.hovering().removed().is_empty()
-		{
-			let sphere = self.sphere.clone();
-			tokio::spawn(async move {
-				sphere
-					.set_material_parameter(
-						"color",
-						MaterialParameter::Color {
-							value: rgba_linear!(0.5, 0.5, 0.5, 1.0),
-						},
-					)
-					.await
-					.unwrap();
-			});
-		}
-
-		if self.grab_action.actor_started() {
-			let sphere = self.sphere.clone();
-			let value = self.settings.connector_color;
-			tokio::spawn(async move {
-				sphere
-					.set_material_parameter("color", MaterialParameter::Color { value })
-					.await
-					.unwrap();
-			});
-		}
 		if let Some(grab_point) = self.grab_point() {
 			self.last_pos = grab_point;
 			self.set_pos(&self.input_spatial_ref, grab_point);
 		}
-		if self.grab_action.actor_stopped() {
-			let sphere = self.sphere.clone();
-			tokio::spawn(async move {
-				sphere
-					.set_material_parameter(
-						"color",
-						MaterialParameter::Color {
-							value: rgba_linear!(0.5, 0.5, 0.5, 1.0),
-						},
-					)
-					.await
-					.unwrap();
-			});
-		}
+		self.update_color();
 		true
 	}
 }
 impl ResizeHandle {
+	fn color(&self) -> Color {
+		if self.grab_action.actor_acting() {
+			self.settings.connector_color
+		} else if !self.grab_action.hovering().current().is_empty() {
+			HOVERED_COLOR
+		} else {
+			IDLE_COLOR
+		}
+	}
+	fn update_color(&mut self) {
+		let value = self.color();
+		if value == self.sent_color {
+			return;
+		}
+		self.sent_color = value;
+		let sphere = self.sphere.clone();
+		tokio::spawn(async move {
+			sphere
+				.set_material_parameter("color", MaterialParameter::Color { value })
+				.await
+				.unwrap();
+		});
+	}
 	fn grab_point(&mut self) -> Option<Vec3> {
 		let grabbing = self.grab_action.actor()?;
 		match &grabbing.input() {
