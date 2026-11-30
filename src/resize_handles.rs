@@ -1,4 +1,4 @@
-use crate::{Flatland, grab_ball::GrabBallSettings};
+use crate::Flatland;
 use derive_setters::Setters;
 use glam::{Mat4, Quat, Vec3, Vec3Swizzles, vec2, vec3};
 use stardust_xr_asteroids::{
@@ -26,6 +26,22 @@ use tokio::{
 	sync::{Notify, watch},
 	task::AbortHandle,
 };
+
+#[derive(Debug, Clone)]
+struct Settings {
+	pub radius: f32,
+	pub padding: f32,
+	pub connector_color: Color,
+}
+impl Default for Settings {
+	fn default() -> Self {
+		Self {
+			radius: 0.02,
+			padding: 0.05,
+			connector_color: rgba_linear!(1.0, 1.0, 1.0, 1.0),
+		}
+	}
+}
 
 const RESIZE_HANDLE_FLOATING: f32 = 0.025;
 
@@ -61,8 +77,8 @@ async fn mat(
 	)
 }
 
-pub struct ResizeHandle {
-	settings: GrabBallSettings,
+struct ResizeHandle {
+	settings: Settings,
 	_model: Model,
 	sphere: ModelPart,
 	model_spatial: Spatial,
@@ -76,11 +92,11 @@ pub struct ResizeHandle {
 	pub last_pos: Vec3,
 }
 impl ResizeHandle {
-	pub async fn new(
+	async fn new(
 		client: &Client<impl ClientHandler>,
 		initial_parent: &SpatialRef,
 		input_reference: &SpatialRef,
-		settings: GrabBallSettings,
+		settings: Settings,
 	) -> stardust_xr_fusion::Result<Self> {
 		let (model_spatial, _) = Spatial::new(client, initial_parent, Transform::IDENTITY).await?;
 		let model = Model::new(
@@ -290,11 +306,10 @@ impl ResizeHandlesInner {
 		min_size: Option<Vec2F>,
 		max_size: Option<Vec2F>,
 	) -> stardust_xr_fusion::Result<Self> {
-		let settings = GrabBallSettings {
+		let settings = Settings {
 			radius: 0.005,
 			// grab reach matches asteroids' Handle, otherwise it requests capture first from farther away
 			padding: 0.045,
-			connector_thickness: 0.0025,
 			connector_color: accent_color,
 		};
 
