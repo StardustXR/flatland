@@ -36,7 +36,6 @@ use std::{f32::consts::FRAC_PI_2, sync::Arc};
 use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt as _};
 
-pub mod close_button;
 pub mod initial_panel_placement;
 pub mod layout;
 pub mod panel_input;
@@ -636,27 +635,6 @@ impl Reify for Flatland {
 					.pos(vec3(0.0, 0.0, TOPLEVEL_THICKNESS) + panel.release_pos_offset)
 					.build()
 				}))
-				// close button
-				// .child({
-				// 	let context = context.clone();
-				// 	ExposureButton::<Self> {
-				// 		transform: Transform::from_translation([
-				// 			size.x / 2.0,
-				// 			size.y / -2.0,
-				// 			TOPLEVEL_THICKNESS / 2.0,
-				// 		]),
-				// 		thickness: TOPLEVEL_THICKNESS,
-				// 		gain: 2.0,
-				// 		on_click: FnWrapper(Box::new(move |state: &mut Self| {
-				// 			if let Some(panel) = &state.panel {
-				// 				_ = panel.item.close_toplevel();
-				// 			} else {
-				// 				context.stop();
-				// 			}
-				// 		})),
-				// 	}
-				// 	.build()
-				// })
 				// side text
 				.child(
 					Text::new(self.title())
