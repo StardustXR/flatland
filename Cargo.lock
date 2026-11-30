@@ -1518,7 +1518,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-asteroids"
 version = "0.53.0-rc.1"
-source = "git+https://github.com/StardustXR/asteroids#c511286eed9cd3ccdb02c3d36e0948c156d286ef"
+source = "git+https://github.com/StardustXR/asteroids#e1dc0572448c32bb6cba08cd3e0dcdfebf4b6b9f"
 dependencies = [
  "bumpalo",
  "derive-where",
@@ -1546,7 +1546,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-asteroids-derive"
 version = "0.53.0-rc.1"
-source = "git+https://github.com/StardustXR/asteroids#c511286eed9cd3ccdb02c3d36e0948c156d286ef"
+source = "git+https://github.com/StardustXR/asteroids#e1dc0572448c32bb6cba08cd3e0dcdfebf4b6b9f"
 dependencies = [
  "proc-macro2",
  "quote",

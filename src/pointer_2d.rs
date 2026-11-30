@@ -12,12 +12,22 @@ pub enum Pointer2DDepth {
 	On(SurfaceId),
 }
 
+/// what's driving the one pointer, so a hovering hand doesn't fight the mouse every frame
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerOwner {
+	/// takes it back on any motion
+	Mouse,
+	/// a ray, pinch or tip, takes it back by arriving or pressing a button
+	Spatial,
+}
+
 #[derive(Debug, Clone)]
 pub struct Pointer2D {
 	/// toplevel px
 	pub pos: Vec2,
 	/// stays put while the cursor crosses gaps between surfaces
 	pub target: SurfaceId,
+	pub owner: PointerOwner,
 
 	pub layout: Arc<Layout>,
 	/// px past the hull
@@ -28,6 +38,7 @@ impl Pointer2D {
 		Pointer2D {
 			pos: Vec2::ZERO,
 			target: SurfaceId::Toplevel,
+			owner: PointerOwner::Mouse,
 			layout,
 			margin,
 		}
@@ -48,7 +59,9 @@ impl Pointer2D {
 			self.target = id;
 		}
 	}
+	/// relative motion, always from the mouse
 	pub fn move_by(&mut self, item: &PanelItem, d: Vec2, timestamp: Option<Timestamp>) {
+		self.owner = PointerOwner::Mouse;
 		self.move_to(self.pos + d);
 		self.send_motion(item, Some(d), timestamp);
 	}

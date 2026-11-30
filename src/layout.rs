@@ -1,9 +1,137 @@
-use crate::{
-	CHILD_THICKNESS, INPUTLESS_CHILD_THICKNESS, TOPLEVEL_THICKNESS, surface_tree::ChildState,
-};
+//! Coordinate frames, and where each is used:
+//!
+//! - **px**: toplevel pixels, origin at the toplevel's top left, +Y down. The surface tree,
+//!   [`Layout`], [`crate::pointer_2d::Pointer2D`] and the cursor all live here.
+//! - **surface px**: px with the origin at one surface's top left ([`Placed::min`]).
+//!   What the app expects for touch and pointer positions.
+//! - **spatial m**: meters with the origin at the parent's center, +Y up. What every element
+//!   is positioned in; the screen's surfaces are parented to its center.
+//!
+//! Lengths only differ between px and m by density; points also flip Y and move the origin.
+
+use crate::{CHILD_THICKNESS, INPUTLESS_CHILD_THICKNESS, TOPLEVEL_THICKNESS};
 use glam::{Vec2, vec2};
 use stardust_xr_fusion::types::Size2;
-use stardust_xr_panels::panel_item::SurfaceId;
+use stardust_xr_panels::panel_item::{ChildState as ChildInfo, Geometry, SurfaceId};
+use std::sync::Arc;
+
+#[derive(Debug)]
+pub struct ChildState {
+	pub info: ChildInfo,
+	pub children: Vec<ChildState>,
+}
+
+/// the tree as the app sent it, re-placed on every change so the layout is never stale
+#[derive(Debug)]
+pub struct SurfaceTree {
+	size: Size2,
+	children: Vec<ChildState>,
+	layout: Arc<Layout>,
+}
+impl SurfaceTree {
+	pub fn new(size: Size2) -> Self {
+		SurfaceTree {
+			size,
+			children: Vec::new(),
+			layout: Arc::new(Layout::new(size, &[])),
+		}
+	}
+	pub fn layout(&self) -> &Arc<Layout> {
+		&self.layout
+	}
+	pub fn set_size(&mut self, size: Size2) {
+		self.size = size;
+		self.layout = Arc::new(Layout::new(self.size, &self.children));
+	}
+	pub fn add(&mut self, info: ChildInfo) {
+		add_child(&mut self.children, info);
+		self.layout = Arc::new(Layout::new(self.size, &self.children));
+	}
+	pub fn move_child(&mut self, id: u64, geometry: Geometry) {
+		update_child_geometry(&mut self.children, id, geometry);
+		self.layout = Arc::new(Layout::new(self.size, &self.children));
+	}
+	pub fn remove(&mut self, id: u64) {
+		remove_child(&mut self.children, id);
+		self.layout = Arc::new(Layout::new(self.size, &self.children));
+	}
+}
+
+fn add_child(children: &mut Vec<ChildState>, info: ChildInfo) {
+	let siblings = match info.parent {
+		SurfaceId::Toplevel => children,
+		SurfaceId::Child { id } => match find_mut(children, id) {
+			Some(parent) => &mut parent.children,
+			None => {
+				tracing::warn!(
+					child_id = info.id,
+					parent_id = id,
+					"add_child: parent surface not found, dropping child"
+				);
+				return;
+			}
+		},
+	};
+	siblings.push(ChildState {
+		info,
+		children: Vec::new(),
+	});
+}
+fn update_child_geometry(children: &mut [ChildState], id: u64, geometry: Geometry) {
+	match find_mut(children, id) {
+		Some(child) => child.info.geometry = geometry,
+		None => tracing::warn!(id, "update_child_geometry: surface not found"),
+	}
+}
+fn remove_child(children: &mut Vec<ChildState>, id: u64) {
+	if !remove_child_inner(children, id) {
+		tracing::warn!(id, "remove_child: surface not found");
+	}
+}
+
+fn find_mut(children: &mut [ChildState], id: u64) -> Option<&mut ChildState> {
+	for child in children {
+		if child.info.id == id {
+			return Some(child);
+		}
+		if let Some(found) = find_mut(&mut child.children, id) {
+			return Some(found);
+		}
+	}
+	None
+}
+fn remove_child_inner(children: &mut Vec<ChildState>, id: u64) -> bool {
+	let mut found = false;
+	children.retain_mut(|child| {
+		if child.info.id == id {
+			found = true;
+			return false;
+		}
+		found |= remove_child_inner(&mut child.children, id);
+		true
+	});
+	found
+}
+
+pub fn size_vec(size: Size2) -> Vec2 {
+	vec2(size.x as f32, size.y as f32)
+}
+/// a point in px to spatial m, relative to the toplevel's center
+pub fn px_to_local(size: Vec2, density: f32, px: Vec2) -> Vec2 {
+	(px - size / 2.0) * vec2(1.0, -1.0) / density
+}
+/// a point in spatial m, relative to the toplevel's center, to px
+pub fn local_to_px(size: Vec2, density: f32, local: Vec2) -> Vec2 {
+	local * vec2(1.0, -1.0) * density + size / 2.0
+}
+/// a geometry's origin (its offset from its parent) and size, in px
+pub fn geometry_vecs(geometry: Geometry) -> (Vec2, Vec2) {
+	let origin = geometry.origin;
+	(
+		vec2(origin.x as f32, origin.y as f32),
+		size_vec(geometry.size),
+	)
+}
 
 /// nudges stacked siblings apart so they don't z-fight
 const Z_STEP: f32 = 0.0005;
@@ -35,6 +163,10 @@ impl Layout {
 			hull: hull(&placed),
 			placed,
 		}
+	}
+	/// the toplevel's size, px
+	pub fn size(&self) -> Vec2 {
+		self.placed[0].max
 	}
 	pub fn get(&self, id: SurfaceId) -> Option<&Placed> {
 		self.placed.iter().find(|s| s.id == id)
@@ -89,7 +221,7 @@ impl Layout {
 }
 
 fn place(size: Size2, children: &[ChildState]) -> Vec<Placed> {
-	let max = vec2(size.x as f32, size.y as f32);
+	let max = size_vec(size);
 	let t = TOPLEVEL_THICKNESS;
 	let mut placed = vec![Placed {
 		id: SurfaceId::Toplevel,
@@ -112,8 +244,8 @@ fn place_children(placed: &mut Vec<Placed>, parent: usize, children: &[ChildStat
 	sorted.sort_by_key(|c| c.info.z_order);
 	let below = sorted.iter().filter(|c| c.info.z_order < 0).count();
 	for (i, child) in sorted.into_iter().enumerate() {
-		let g = child.info.geometry;
-		let min = origin + vec2(g.origin.x as f32, g.origin.y as f32);
+		let (offset, size) = geometry_vecs(child.info.geometry);
+		let min = origin + offset;
 		let t = if child.info.input_regions.is_empty() {
 			INPUTLESS_CHILD_THICKNESS
 		} else {
@@ -128,14 +260,16 @@ fn place_children(placed: &mut Vec<Placed>, parent: usize, children: &[ChildStat
 		placed.push(Placed {
 			id: SurfaceId::Child { id: child.info.id },
 			min,
-			max: min + vec2(g.size.x as f32, g.size.y as f32),
+			max: min + size,
 			input: child
 				.info
 				.input_regions
 				.iter()
-				.map(|r| {
+				// clipped to the surface like wayland says, an unset input region is infinite
+				.filter_map(|r| {
 					let o = min + vec2(r.origin.x, r.origin.y);
-					(o, o + vec2(r.size.x, r.size.y))
+					let (lo, hi) = (o.max(min), (o + vec2(r.size.x, r.size.y)).min(min + size));
+					lo.cmplt(hi).all().then_some((lo, hi))
 				})
 				.collect(),
 			thickness: t,
