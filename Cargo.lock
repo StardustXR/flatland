@@ -1500,8 +1500,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-asteroids"
 version = "0.53.0-rc.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e53d341178be7558885d5daa30b2d63e5d58f3a2027a896e6d6320980dd5d3d2"
+source = "git+https://github.com/StardustXR/asteroids#fc813ff3a3b52be9ad915842a55036e5bbdbd266"
 dependencies = [
  "bumpalo",
  "derive-where",
@@ -1529,8 +1528,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-asteroids-derive"
 version = "0.53.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5d570ff4d961731ba049d87846e7e33ed6d782c0a143e5e37afc32daaef6fa2"
+source = "git+https://github.com/StardustXR/asteroids#fc813ff3a3b52be9ad915842a55036e5bbdbd266"
 dependencies = [
  "proc-macro2",
  "quote",

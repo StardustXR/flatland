@@ -13,7 +13,7 @@ use stardust_xr_asteroids::{
 	components::{
 		Derezzable, KeyboardHandler, MouseHandler, ScrollSource as AsteroidsScrollSource,
 	},
-	curve,
+	curve, ease_in_out,
 	elements::{Handle, Lines, Model, Spatial, Text},
 	spring,
 };
@@ -100,15 +100,6 @@ pub struct InputSurface {
 /// a quick ease out so a merge reads as snapping into the screen
 fn merge_curve() -> Curve {
 	curve(|t: f32| (t < 0.1).then(|| 1.0 - (1.0 - t / 0.1).powi(2)))
-}
-
-fn mix_pose(from: &Posef, to: &Posef, t: f32) -> Posef {
-	Posef {
-		position: Vec3::from(from.position).lerp(to.position.into(), t).into(),
-		orientation: Quat::from(from.orientation)
-			.slerp(to.orientation.into(), t)
-			.into(),
-	}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -516,8 +507,9 @@ impl Reify for Flatland {
 					on_change: CloneFnWrapper(Arc::new(|state, pose, _| state.move_split(pose))),
 				}
 				.build()
+				.appear(|t| t.pose(self.screen_pose, ease_in_out(0.25)))
 				.vanish(|t| {
-					t.pose(self.screen_pose, merge_curve().via(mix_pose))
+					t.pose(self.screen_pose, merge_curve())
 						.size(self.screen_size, merge_curve())
 				})
 				.child(
