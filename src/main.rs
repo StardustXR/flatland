@@ -272,12 +272,8 @@ impl Flatland {
 		};
 		let target = panel.pointer.borrow().target;
 		match event {
-			PointerEvent::Motion {
-				surface,
-				pos,
-				claim,
-			} => {
-				let mut moved = false;
+			PointerEvent::Motion { pos, claim } => {
+				let mut moved = None;
 				panel.pointer.send_modify(|p| {
 					// a hover can't take the pointer back from the mouse, only arriving or pressing can
 					if claim {
@@ -286,11 +282,11 @@ impl Flatland {
 					if p.owner == PointerOwner::Spatial {
 						p.move_to(pos);
 						p.send_motion(&panel.item, None, None);
-						moved = true;
+						moved = Some(p.target);
 					}
 				});
-				if moved {
-					panel.cursor_depth = Pointer2DDepth::On(surface);
+				if let Some(target) = moved {
+					panel.cursor_depth = Pointer2DDepth::On(target);
 				}
 			}
 			PointerEvent::Button { button, pressed } => {

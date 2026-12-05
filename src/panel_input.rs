@@ -95,7 +95,6 @@ pub fn input_shape(layout: &Layout, density: f32) -> Shape {
 pub enum PointerEvent {
 	/// toplevel px, `claim` is set when this input just took the pointer
 	Motion {
-		surface: SurfaceId,
 		pos: Vec2,
 		claim: bool,
 	},
@@ -164,6 +163,9 @@ pub struct PanelInput<State: ValidState> {
 	pub layout: Arc<Layout>,
 	/// px per meter
 	pub density: f32,
+	/// degrees, how far off straight out of the front a pinch or tip can be and still point,
+	/// 0 is only directly in front, 90 is anywhere level with the panel or in front of it
+	pub max_hover_angle: f32,
 	pub debug: Option<DebugSettings>,
 	on_pointer: Callback<State, PointerEvent>,
 	on_touch: Callback<State, TouchEvent>,
@@ -174,11 +176,16 @@ impl<State: ValidState> PanelInput<State> {
 		PanelInput {
 			layout,
 			density,
+			max_hover_angle: 0.0,
 			debug: None,
 			on_pointer: CloneFnWrapper(Arc::new(|_, _| {})),
 			on_touch: CloneFnWrapper(Arc::new(|_, _| {})),
 			on_hover: CloneFnWrapper(Arc::new(|_, _| {})),
 		}
+	}
+	pub fn max_hover_angle(mut self, degrees: f32) -> Self {
+		self.max_hover_angle = degrees;
+		self
 	}
 	pub fn debug(mut self, debug: Option<DebugSettings>) -> Self {
 		self.debug = debug;
@@ -228,7 +235,6 @@ struct Hit {
 	point: Vec3,
 	/// signed meters from the field, negative inside
 	distance: f32,
-	surface: SurfaceId,
 	/// toplevel px
 	px: Vec2,
 }
@@ -392,14 +398,18 @@ impl PanelInputInner {
 						continue;
 					}
 					in_front.insert(method.clone());
-					let Some(hit) = self.hit(decl, sample.closest_point.into(), sample.distance)
-					else {
+					let px = local_to_px(
+						decl.layout.size(),
+						decl.density,
+						Vec3::from(sample.closest_point).truncate(),
+					);
+					let Some(surface) = decl.layout.target(px) else {
 						continue;
 					};
 					let touching = sample.distance <= 0.0;
 					hovers.push(TouchHover {
-						surface: hit.surface,
-						pos: hit.px,
+						surface,
+						pos: px,
 						distance: sample.distance.max(0.0),
 						touching,
 					});
@@ -407,24 +417,19 @@ impl PanelInputInner {
 						continue;
 					}
 					let id = NEXT_TOUCH_ID.fetch_add(1, Ordering::Relaxed);
-					self.roles.insert(
-						method.clone(),
-						Role::Touch {
-							id,
-							surface: hit.surface,
-						},
-					);
+					self.roles
+						.insert(method.clone(), Role::Touch { id, surface });
 					self.queue.start_capture(input);
 					if self.owner.as_ref() == Some(method) {
 						self.owner = None;
 					}
-					let origin = decl.layout.get(hit.surface).map_or(Vec2::ZERO, |s| s.min);
+					let origin = decl.layout.get(surface).map_or(Vec2::ZERO, |s| s.min);
 					touch(
 						state,
 						TouchEvent::Down {
 							id,
-							surface: hit.surface,
-							pos: hit.px - origin,
+							surface,
+							pos: px - origin,
 						},
 					);
 				}
@@ -498,30 +503,27 @@ impl PanelInputInner {
 		let Some(input) = inputs.get(&owner) else {
 			return;
 		};
-		let hit = candidates
-			.iter()
-			.find(|(m, _, _)| *m == owner)
-			.map(|(_, _, hit)| *hit);
+		let held = match self.roles.get(&owner) {
+			Some(Role::Pointer { held }) => *held,
+			_ => 0,
+		};
+		let hit = if held != 0 {
+			self.drag_hit(decl, input)
+		} else {
+			candidates
+				.iter()
+				.find(|(m, _, _)| *m == owner)
+				.map(|(_, _, hit)| *hit)
+		};
 
 		// motion before buttons, so a click lands where it was aimed
 		if let Some(hit) = hit
 			&& (claim || Instant::now() >= self.frozen_until)
 		{
-			pointer(
-				state,
-				PointerEvent::Motion {
-					surface: hit.surface,
-					pos: hit.px,
-					claim,
-				},
-			);
+			pointer(state, PointerEvent::Motion { pos: hit.px, claim });
 		}
 
 		let now = pressed_buttons(input);
-		let held = match self.roles.get(&owner) {
-			Some(Role::Pointer { held }) => *held,
-			_ => 0,
-		};
 		for (i, &button) in BUTTONS.iter().enumerate() {
 			let bit = 1 << i;
 			if now & bit != held & bit {
@@ -580,10 +582,41 @@ impl PanelInputInner {
 			InputDataType::Tip { data } => self.near_hit(decl, data.pose.position.into()),
 		}
 	}
+	/// onto the panel's plane, unclamped, so a drag follows the hand past the edges
+	fn drag_hit<State: ValidState>(
+		&self,
+		decl: &PanelInput<State>,
+		input: &InputSnapshot,
+	) -> Option<Hit> {
+		let z = decl.layout.placed[0].front;
+		let (point, distance) = match input.input() {
+			InputDataType::Pointer { data } => {
+				let origin = Vec3::from(data.pose.position);
+				let dir = Vec3::from(data.direction()).normalize();
+				let t = (z - origin.z) / dir.z;
+				(0.0..RAY_MAX_DISTANCE).contains(&t).then_some(())?;
+				(origin + dir * t, t)
+			}
+			InputDataType::Hand { data } => {
+				let p = Vec3::from(data.stable_pinch_position());
+				(p.with_z(z), p.z - z)
+			}
+			InputDataType::Tip { data } => {
+				let p = Vec3::from(data.pose.position);
+				(p.with_z(z), p.z - z)
+			}
+		};
+		Some(Hit {
+			point,
+			distance,
+			px: local_to_px(decl.layout.size(), decl.density, point.truncate()),
+		})
+	}
 	/// a point hovering in front, close enough to point but too far to be touching
 	fn near_hit<State: ValidState>(&self, decl: &PanelInput<State>, point: Vec3) -> Option<Hit> {
 		let sample = self.shape.sample(point);
-		(Vec3::from(sample.gradient).z >= FRONT_FACING
+		// slack so 0 degrees survives float error from the transform
+		(Vec3::from(sample.gradient).z >= decl.max_hover_angle.to_radians().cos() - 1e-4
 			&& PINCH_POINTER_RANGE.contains(&sample.distance))
 		.then_some(())?;
 		self.hit(decl, sample.closest_point.into(), sample.distance)
@@ -595,10 +628,10 @@ impl PanelInputInner {
 		distance: f32,
 	) -> Option<Hit> {
 		let px = local_to_px(decl.layout.size(), decl.density, point.truncate());
+		decl.layout.target(px)?;
 		Some(Hit {
 			point,
 			distance,
-			surface: decl.layout.target(px)?,
 			px,
 		})
 	}
@@ -629,15 +662,22 @@ impl PanelInputInner {
 		if let Some(owner) = &self.owner
 			&& let Some(input) = inputs.get(owner)
 			&& !matches!(input.input(), InputDataType::Pointer { .. })
-			&& let Some(hit) = self.pointer_hit(decl, input)
 		{
-			let from = match input.input() {
+			let from: Vec3 = match input.input() {
 				InputDataType::Hand { data } => data.predicted_pinch_position().into(),
 				InputDataType::Tip { data } => data.pose.position.into(),
 				InputDataType::Pointer { .. } => unreachable!(),
 			};
 			let interacting = matches!(self.roles.get(owner), Some(Role::Pointer { .. }));
-			lines.push(hover_line(hit.point, from, interacting));
+			// held, the cursor runs off past the edge but the line stays anchored to the panel
+			let on = if interacting {
+				Some(self.shape.sample(from).closest_point.into())
+			} else {
+				self.pointer_hit(decl, input).map(|hit| hit.point)
+			};
+			if let Some(on) = on {
+				lines.push(hover_line(on, from, interacting));
+			}
 		}
 		if let Some(settings) = &decl.debug {
 			lines.extend(self.debug_lines(decl, settings));
