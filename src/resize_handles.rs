@@ -46,7 +46,7 @@ async fn relative_mat(
 ) -> Option<Mat4> {
 	let transform = client
 		.spatial_interface()
-		.get_relative_transform(relative_to.clone(), spatial.clone())
+		.get_transform(relative_to.clone(), spatial.clone())
 		.await
 		.ok()?
 		.ok()?;
@@ -216,12 +216,13 @@ impl ResizeHandle {
 	pub fn set_pos(&self, relative_to: &SpatialRef, pos: Vec3) {
 		let _ = self
 			.model_spatial
-			.set_relative_transform(relative_to.clone(), PartialTransform::from_translation(pos));
+			.set_transform(relative_to.clone(), PartialTransform::from_translation(pos));
 	}
-	fn set_enabled(&mut self, enabled: bool) {
-		let _ = self
-			.model_spatial
-			.set_local_transform(PartialTransform::from_scale([enabled as u8 as f32; 3]));
+	fn set_enabled(&mut self, relative_to: &SpatialRef, enabled: bool) {
+		let _ = self.model_spatial.set_transform(
+			relative_to.clone(),
+			PartialTransform::from_scale([enabled as u8 as f32; 3]),
+		);
 	}
 }
 
@@ -323,8 +324,7 @@ impl ResizeHandlesInner {
 			})
 			.abort_handle()
 		};
-		let _ =
-			content_parent.set_relative_transform(anchor_ref.clone(), pose_transform(initial_pose));
+		let _ = content_parent.set_transform(anchor_ref.clone(), pose_transform(initial_pose));
 		let containable = Containable::new(
 			client,
 			anchor.clone(),
@@ -373,8 +373,8 @@ impl ResizeHandlesInner {
 		if (self.top.grab_action.actor_started() && !self.bottom.grab_action.actor_acting())
 			|| (self.bottom.grab_action.actor_started() && !self.top.grab_action.actor_acting())
 		{
-			let _ = self.top.model_spatial.set_parent_in_place(root.clone());
-			let _ = self.bottom.model_spatial.set_parent_in_place(root.clone());
+			let _ = self.top.model_spatial.set_parent(root.clone());
+			let _ = self.bottom.model_spatial.set_parent(root.clone());
 		}
 		if self.top.grab_action.actor_acting() || self.bottom.grab_action.actor_acting() {
 			self.update_content_transform();
@@ -386,11 +386,11 @@ impl ResizeHandlesInner {
 			let _ = self
 				.top
 				.model_spatial
-				.set_parent_in_place(self.content_parent_ref.clone());
+				.set_parent(self.content_parent_ref.clone());
 			let _ = self
 				.bottom
 				.model_spatial
-				.set_parent_in_place(self.content_parent_ref.clone());
+				.set_parent(self.content_parent_ref.clone());
 			let containable = self.containable.clone();
 			tokio::spawn(async move { containable.reparent().await });
 		}
@@ -449,7 +449,8 @@ impl ResizeHandlesInner {
 					stage_to_anchor
 						.transform_point3(corner2_2d.extend(0.0))
 						.zy(),
-				) - (RESIZE_HANDLE_FLOATING * 2.0),
+				)
+				- (RESIZE_HANDLE_FLOATING * 2.0),
 		);
 		size.x = size.x.max(min_size.x).min(max_size.x);
 		size.y = size.y.max(min_size.y).min(max_size.y);
@@ -476,8 +477,8 @@ impl ResizeHandlesInner {
 		}
 	}
 	pub fn set_enabled(&mut self, enabled: bool) {
-		self.top.set_enabled(enabled);
-		self.bottom.set_enabled(enabled);
+		self.top.set_enabled(&self.content_parent_ref, enabled);
+		self.bottom.set_enabled(&self.content_parent_ref, enabled);
 	}
 }
 
@@ -516,6 +517,8 @@ impl<State: ValidState> AnimatedElement<State> for ResizeHandles<State> {
 		)
 		.await?;
 		info.child_space.set_parent(v.content_parent_ref.clone())?;
+		info.child_space
+			.set_transform(v.content_parent_ref.clone(), Transform::IDENTITY)?;
 
 		Ok(v)
 	}
@@ -528,7 +531,7 @@ impl<State: ValidState> AnimatedElement<State> for ResizeHandles<State> {
 		if self.pose != old.pose {
 			let _ = inner
 				.content_parent
-				.set_relative_transform(inner.anchor_ref.clone(), pose_transform(self.pose));
+				.set_transform(inner.anchor_ref.clone(), pose_transform(self.pose));
 		}
 		inner.set_handle_positions(self.size, self.pose);
 		if self.size != old.size {

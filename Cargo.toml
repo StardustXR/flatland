@@ -35,25 +35,30 @@ clap = { version = "4.6.6", features = ["derive"] }
 panic = "abort"
 
 [dependencies.gluon-ipc]
-version = "0.3.0"
+version = "0.3.1"
 # git = "https://github.com/StardustXR/gluon-ipc"
 
 [dependencies.stardust-xr-fusion]
 version = "0.53.0"
-# git = "https://github.com/StardustXR/core"
+git = "https://github.com/StardustXR/core"
+branch = "refactor/floating-spatial"
 
 [dependencies.stardust-xr-molecules]
 version = "0.53.0"
-# git = "https://github.com/StardustXR/molecules"
+git = "https://github.com/StardustXR/molecules"
+branch = "refactor/floating-spatial"
 
 [dependencies.stardust-xr-asteroids]
 version = "0.53.0"
-# git = "https://github.com/StardustXR/asteroids"
+git = "https://github.com/StardustXR/asteroids"
+branch = "refactor/floating-spatial"
 
 [dependencies.stardust-xr-panels]
 version = "0.53.0"
-# git = "https://github.com/StardustXR/panel-item"
+git = "https://github.com/StardustXR/panel-item"
+branch = "refactor/floating-spatial"
 
 [dependencies.stardust-xr-panels-asteroids]
 version = "0.53.0"
-# git = "https://github.com/StardustXR/panel-item"
+git = "https://github.com/StardustXR/panel-item"
+branch = "refactor/floating-spatial"

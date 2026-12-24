@@ -709,9 +709,9 @@ dependencies = [
 
 [[package]]
 name = "gluon-ipc"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6996958f5a7a72cf5343edba8a419985b1883a4c68acd831c61b8eea6742f388"
+checksum = "f8f6b7c641867b6c247d9848004d6b58fe1710eac2b50c3aaad171dfd021085b"
 dependencies = [
  "bitflags",
  "gluon-ipc-derive",
@@ -738,9 +738,9 @@ dependencies = [
 
 [[package]]
 name = "gluon-ipc-derive"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49c2df60f721a95cf039af9eadb819b65afdfd0ecf01f4731ff18c0688c69b8d"
+checksum = "f67ed3ff20008371b13d015602276d058c52cb197e3d01869863abddb2406e47"
 dependencies = [
  "quote",
  "syn 2.0.119",
@@ -1418,8 +1418,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-asteroids"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a0411e4bef8f9d3da56d2fac4baf681cfce1baacf88d7d17647ba97c4cb7aa9"
+source = "git+https://github.com/StardustXR/asteroids?branch=refactor%2Ffloating-spatial#d92563723fbf725d6f6cec147a8c78d153a670f0"
 dependencies = [
  "bumpalo",
  "derive-where",
@@ -1447,8 +1446,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-asteroids-derive"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9eaf90c5f81d578004cec266aeb5ea83158e22301ded48cfb45c323172162efe"
+source = "git+https://github.com/StardustXR/asteroids?branch=refactor%2Ffloating-spatial#d92563723fbf725d6f6cec147a8c78d153a670f0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1458,8 +1456,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-fusion"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2718c3b14e41431566f5a51d801b0917c7d4112179f95afdb69309718fdeea49"
+source = "git+https://github.com/StardustXR/core?branch=refactor%2Ffloating-spatial#69d9061e5b93cada8606219d80883a0abd8eedb3"
 dependencies = [
  "glam",
  "gluon-ipc",
@@ -1474,8 +1471,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-molecules"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "755cccd60dfa97e96f969d020df25dbfd78a3b6aa5275d5fd77392de8c504b12"
+source = "git+https://github.com/StardustXR/molecules?branch=refactor%2Ffloating-spatial#db0a1cf70710b388c9afcb6c1ba23648bd9a0797"
 dependencies = [
  "futures",
  "glam",
@@ -1495,8 +1491,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-molecules-protocols"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5584f2d9f3b494e5838199d4ee5cbf4f42695f50be69ff99e3791547f9b9f298"
+source = "git+https://github.com/StardustXR/molecules?branch=refactor%2Ffloating-spatial#db0a1cf70710b388c9afcb6c1ba23648bd9a0797"
 dependencies = [
  "gluon-ipc",
  "gluon-ipc-codegen",
@@ -1507,8 +1502,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-panels"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d756d43a4c0b99794405ecc90ab0d069700c80ab24d37d92a17c32c3a83fa155"
+source = "git+https://github.com/StardustXR/panel-item?branch=refactor%2Ffloating-spatial#d089b6711d857a15a85ed08d5c7a5449e1aca21a"
 dependencies = [
  "gluon-ipc",
  "gluon-ipc-codegen",
@@ -1523,8 +1517,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-panels-asteroids"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7c19fce401d0a8177f62f560fe53f327df2d1ff9c9303da7f69c44e27abdc02"
+source = "git+https://github.com/StardustXR/panel-item?branch=refactor%2Ffloating-spatial#d089b6711d857a15a85ed08d5c7a5449e1aca21a"
 dependencies = [
  "derive-where",
  "gluon-ipc",
@@ -1540,8 +1533,7 @@ dependencies = [
 [[package]]
 name = "stardust-xr-protocol"
 version = "0.53.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "516f402e394bb203ef93ed7c5feaa60669ce47d1bc28743449ceb2206423949a"
+source = "git+https://github.com/StardustXR/core?branch=refactor%2Ffloating-spatial#69d9061e5b93cada8606219d80883a0abd8eedb3"
 dependencies = [
  "glam",
  "gluon-ipc",
